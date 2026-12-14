@@ -9,3 +9,4 @@ qdrant-data/
 qdrant-bin/
 minio-data/
 *.log
+.qdrant-initialized
