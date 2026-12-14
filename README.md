@@ -36,3 +36,18 @@ GET /search?q=&exact=&k= → Qdrant (exact/HNSW) + Redis cache (TTL 60).
 - MinIO archived (410 Gone) → moto_server; на AlmaLinux — реальный S3/MinIO.
 - WSL2: процессы вместо systemd, без firewalld.
 - CPU-модель; длинные тексты обрезаются токенизатором.
+
+## Ветка mongo-experiment
+
+PostgreSQL заменён на MongoDB:
+- коллекция `documents`, `_id = str(uuid.uuid4())` (Qdrant принимает UUID);
+- индексы: `uniq_object_key`, `idx_status`, `idx_revision`;
+- `INSERT ... RETURNING id` → `insert_one` → `inserted_id`;
+- `SELECT ... FOR UPDATE` → `find_one_and_update({_id, status: {$ne: 'ready'}}, {$set: {status: 'processing'}})` — оптимистичный захват;
+- `status`: добавлен `processing` (промежуточный);
+- `revision+1` → `$inc: {revision: 1}`;
+- `CHECK` → валидация на уровне приложения;
+- `UNIQUE(object_key)` → unique index.
+
+Запуск: `pip install pymongo`, `mongod --dbpath ~/mongo-data --bind_ip 127.0.0.1 --port 27017 --fork --logpath ~/mongo.log`,
+`MONGO_URL=mongodb://127.0.0.1:27017`, `MONGO_DB=seminar11`.
