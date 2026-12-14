@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+env.sh
+moto.log
+qdrant.log
+qdrant-data/
+qdrant-bin/
+minio-data/
+*.log
