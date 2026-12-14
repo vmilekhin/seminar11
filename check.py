@@ -2,6 +2,7 @@ from common import *
 
 errors = []
 
+
 def check(name, func):
     try:
         result = func()
@@ -10,9 +11,10 @@ def check(name, func):
         print(f"[ERROR] {name}: {exc}")
         errors.append(name)
 
-def check_pg():
-    with db() as conn:
-        return conn.execute("SELECT version()").fetchone()[0]
+
+def check_mongo():
+    return mongo_db.command("ping")
+
 
 def check_rabbit():
     conn = rabbit()
@@ -21,12 +23,14 @@ def check_rabbit():
     finally:
         conn.close()
 
+
 def check_ml():
     vector = embed("Проверка модели")
     assert len(vector) == VECTOR_SIZE
     return f"Vector size: {len(vector)}"
 
-check("PostgreSQL", check_pg)
+
+check("MongoDB", check_mongo)
 check("Redis", lambda: cache.ping())
 check("S3", lambda: s3.list_buckets()["Buckets"])
 check("RabbitMQ", check_rabbit)

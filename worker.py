@@ -1,32 +1,44 @@
 import json
+from datetime import datetime, timezone
 
-from common import db, s3, qdrant, embed, rabbit, S3_BUCKET, COLLECTION, QUEUE
+from pymongo import ReturnDocument
 from qdrant_client import models
 
+from common import documents, s3, qdrant, embed, rabbit, S3_BUCKET, COLLECTION, QUEUE
 
-def process(doc_id: int):
-    with db() as conn:
-        row = conn.execute(
-            "SELECT id, object_key, status FROM documents WHERE id = %s FOR UPDATE",
-            (doc_id,),
-        ).fetchone()
-        if not row:
-            return
-        _id, object_key, status = row
-        if status == "ready":
-            return
+
+def process(doc_id: str):
+    d = documents.find_one_and_update(
+        {"_id": doc_id, "status": {"$ne": "ready"}},
+        {"$set": {"status": "processing", "error_message": None}},
+        return_document=ReturnDocument.AFTER,
+    )
+    if not d:
+        return
+    try:
+        object_key = d["object_key"]
         body = s3.get_object(Bucket=S3_BUCKET, Key=object_key)["Body"].read()
         text = body.decode("utf-8")
         vector = embed(text)
         qdrant.upsert(
             collection_name=COLLECTION,
-            points=[models.PointStruct(id=doc_id, vector=vector, payload={"title": object_key})],
+            points=[models.PointStruct(
+                id=doc_id,
+                vector=vector,
+                payload={"title": d.get("title", ""), "object_key": object_key},
+            )],
         )
-        conn.execute(
-            "UPDATE documents SET status='ready', indexed_at=now(), revision=revision+1 WHERE id=%s",
-            (doc_id,),
+        documents.update_one(
+            {"_id": doc_id},
+            {"$set": {"status": "ready", "indexed_at": datetime.now(timezone.utc)},
+             "$inc": {"revision": 1}},
         )
-        conn.commit()
+    except Exception as exc:
+        documents.update_one(
+            {"_id": doc_id},
+            {"$set": {"status": "error", "error_message": str(exc)}},
+        )
+        raise
 
 
 def main():
@@ -38,7 +50,7 @@ def main():
     def callback(ch_, method, properties, body):
         try:
             data = json.loads(body)
-            process(int(data["id"]))
+            process(str(data["id"]))
             ch_.basic_ack(method.delivery_tag)
         except Exception as exc:
             print("worker error:", exc, flush=True)

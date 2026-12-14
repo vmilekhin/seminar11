@@ -10,3 +10,5 @@ qdrant-bin/
 minio-data/
 *.log
 .qdrant-initialized
+mongo.log
+mongo-data/

@@ -1,14 +1,19 @@
 import os
-import psycopg
+from datetime import datetime, timezone
+
 import redis
 import boto3
 import pika
+from pymongo import MongoClient, ASCENDING, DESCENDING
+from pymongo.errors import DuplicateKeyError
 
 from botocore.config import Config
 from qdrant_client import QdrantClient, models
 from sentence_transformers import SentenceTransformer
 
-PG_DSN = os.environ["PG_DSN"]
+MONGO_URL = os.environ["MONGO_URL"]
+MONGO_DB = os.environ.get("MONGO_DB", "seminar11")
+
 REDIS_URL = os.environ["REDIS_URL"]
 S3_URL = os.environ["S3_URL"]
 S3_BUCKET = os.environ["S3_BUCKET"]
@@ -19,6 +24,14 @@ MODEL_NAME = os.environ["MODEL_NAME"]
 COLLECTION = "seminar11_documents"
 QUEUE = "seminar11_indexing"
 VECTOR_SIZE = 384
+
+_mongo = MongoClient(MONGO_URL, serverSelectionTimeoutMS=5000)
+mongo_db = _mongo[MONGO_DB]
+documents = mongo_db["documents"]
+
+documents.create_index([("object_key", ASCENDING)], unique=True, name="uniq_object_key")
+documents.create_index([("status", ASCENDING)], name="idx_status")
+documents.create_index([("revision", DESCENDING)], name="idx_revision")
 
 cache = redis.Redis.from_url(REDIS_URL, decode_responses=True, socket_timeout=5)
 
@@ -34,11 +47,6 @@ qdrant = QdrantClient(url=QDRANT_URL, timeout=10)
 
 _model = None
 
-def db():
-    return psycopg.connect(PG_DSN, connect_timeout=5)
-
-def rabbit():
-    return pika.BlockingConnection(pika.URLParameters(RABBIT_URL))
 
 def get_model():
     global _model
@@ -47,8 +55,14 @@ def get_model():
         _model = SentenceTransformer(MODEL_NAME, device="cpu")
     return _model
 
+
 def embed(text):
     return get_model().encode(text, normalize_embeddings=True).tolist()
+
+
+def rabbit():
+    return pika.BlockingConnection(pika.URLParameters(RABBIT_URL))
+
 
 def init_storage():
     buckets = s3.list_buckets()["Buckets"]
